@@ -71,6 +71,10 @@ td.num{font-weight:800;font-variant-numeric:tabular-nums}
 .muted{color:var(--muted)}
 
 #login{background:var(--bg);z-index:30}
+.soon{border-color:var(--warn)!important;background:var(--warn-bg)}
+.tag{font-size:.85rem;color:var(--muted)}
+.soon .tag{color:var(--warn);font-weight:700}
+input[type=month],input[type=text]{width:100%;font:inherit;font-size:1.15rem;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 #toast{position:fixed;bottom:16px;left:16px;right:16px;max-width:640px;margin:0 auto;padding:12px 16px;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:600;display:none;z-index:40;text-align:center}
 #toast.err{background:var(--warn);color:#fff}
 #toast.show{display:block}
@@ -85,6 +89,7 @@ input[type=email],input[type=password]{width:100%;font:inherit;font-size:1.15rem
 <div class="tabs" role="tablist">
   <button role="tab" id="tabMain" aria-selected="true">ראשי</button>
   <button role="tab" id="tabHist" aria-selected="false">היסטוריה</button>
+  <button role="tab" id="tabPlan" aria-selected="false">אספקות מתוכננות</button>
 </div>
 
 <div id="viewMain">
@@ -126,6 +131,7 @@ input[type=email],input[type=password]{width:100%;font:inherit;font-size:1.15rem
     <div><label for="eKits">ערכות כלים</label><input type="number" id="eKits" inputmode="numeric" min="0" step="1"></div>
     <div><label for="ePlates">פלטות שבת</label><input type="number" id="ePlates" inputmode="numeric" min="0" step="1"></div>
     <div class="full"><label for="eDebt">ערכות שאני חייב לנתיב</label><input type="number" id="eDebt" inputmode="numeric" min="0" step="1"></div>
+    <div class="full"><label for="eOwed">ערכות שנתיב חייבים לי</label><input type="number" id="eOwed" inputmode="numeric" min="0" step="1"></div>
   </div>
   <div class="act"><button class="main" id="save">שמור כמויות</button><button class="ghost" id="reset">אפס מההתחלה</button></div>
   <div class="msg" id="msg2" role="status"></div>
@@ -160,6 +166,34 @@ input[type=email],input[type=password]{width:100%;font:inherit;font-size:1.15rem
     <thead><tr><th>סניף</th><th>סה"כ בשנה האחרונה</th></tr></thead>
     <tbody id="yTable"></tbody>
   </table>
+</section>
+</div>
+<div id="viewPlan" hidden>
+<section aria-labelledby="pl1">
+  <h2 id="pl1">הוספת אספקה מתוכננת</h2>
+  <label for="pBranch">סניף</label>
+  <select id="pBranch"></select>
+  <label for="pKind" style="margin-top:12px">מתי?</label>
+  <select id="pKind"><option value="date">תאריך מדויק</option><option value="month">חודש בלבד</option></select>
+  <div style="margin-top:12px">
+    <input type="date" id="pDate" aria-label="תאריך האספקה">
+    <input type="month" id="pMonth" aria-label="חודש האספקה" hidden>
+  </div>
+  <label for="pQty" style="margin-top:12px">כמה ערכות (לא חובה)</label>
+  <input type="number" id="pQty" inputmode="numeric" min="1" step="1">
+  <label for="pNote" style="margin-top:12px">הערה (לא חובה)</label>
+  <input type="text" id="pNote">
+  <div class="act"><button class="main" id="pAdd">הוסף אספקה</button></div>
+  <div class="msg" id="msgP" role="status"></div>
+  <p class="muted" style="margin:8px 0 0">חודשיים לפני התאריך, בכל כניסה לאפליקציה תקפוץ תזכורת עד שתסמן "בוצע".</p>
+</section>
+<section aria-labelledby="pl2">
+  <h2 id="pl2">אספקות מתוכננות</h2>
+  <div id="pList"></div>
+  <div id="pDoneWrap" hidden>
+    <div class="day">בוצעו</div>
+    <div id="pDone"></div>
+  </div>
 </section>
 </div>
 </main>
@@ -212,6 +246,14 @@ input[type=email],input[type=password]{width:100%;font:inherit;font-size:1.15rem
   </div>
 </div>
 
+<div id="pmodal" class="overlay" role="alertdialog" aria-modal="true" aria-labelledby="pmt">
+  <div class="box alert">
+    <h3 id="pmt">תזכורת אספקה</h3>
+    <div id="pAlertList" style="text-align:start;margin-bottom:16px"></div>
+    <button id="pClose">הבנתי</button>
+  </div>
+</div>
+
 <div id="modal" class="overlay" role="alertdialog" aria-modal="true" aria-labelledby="mt">
   <div class="box alert">
     <h3 id="mt">התראה</h3>
@@ -240,7 +282,7 @@ const REF = doc(db, "inventory", "main");
 
 const LIMIT = 600;
 const BRANCHES = ["תל אביב","באר שבע","חיפה","כפר עציון","ימין אורד","הודיות"];
-const blank = () => ({ kits: 0, plates: 0, debt: 0, reached: false, history: [] });
+const blank = () => ({ kits: 0, plates: 0, debt: 0, reached: false, history: [], plans: [] });
 let state = blank(), lastRemote = blank(), prev = null;
 let remoteRev = 0, ready = false, unsub = null, queue = Promise.resolve();
 const $ = id => document.getElementById(id);
@@ -248,10 +290,11 @@ const clone = o => JSON.parse(JSON.stringify(o));
 
 function normalize(o){
   return { kits:o.kits, plates:o.plates, debt:o.debt, reached:!!o.reached,
-    history: Array.isArray(o.history) ? o.history.filter(h => h && h.date && h.branch && Number.isFinite(h.qty)) : [] };
+    history: Array.isArray(o.history) ? o.history.filter(h => h && h.date && h.branch && Number.isFinite(h.qty)) : [],
+    plans: Array.isArray(o.plans) ? o.plans.filter(p => p && p.id && p.branch && (p.date || p.month)) : [] };
 }
 function validData(o){ return o && ["kits","plates","debt"].every(k => Number.isFinite(o[k])); }
-function snap(){ return { ...state, history: state.history.slice() }; }
+function snap(){ return { ...state, history: state.history.slice(), plans: state.plans.slice() }; }
 function fmt(n){ return Number(n).toLocaleString("he-IL"); }
 function pad(n){ return String(n).padStart(2,"0"); }
 function ymd(d){ return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
@@ -303,12 +346,14 @@ function startSync(){
     } else { lastRemote = blank(); remoteRev = 0; }
     state = clone(lastRemote);
     ready = true; setSync("מחובר ומסונכרן"); render();
+    if(!planAlertShown){ planAlertShown = true; showPlanAlert(); }
   }, err => {
     setSync("אין חיבור");
     toast(err && err.code === "permission-denied" ? "אין הרשאה. בדוק שהאימייל תואם לכללי האבטחה ב-Firestore." : "שגיאת חיבור: " + (err && err.code), true);
   });
 }
-function stopSync(){ if(unsub){ unsub(); unsub = null; } ready = false; state = blank(); lastRemote = blank(); prev = null; }
+let planAlertShown = false;
+function stopSync(){ if(unsub){ unsub(); unsub = null; } ready = false; planAlertShown = false; state = blank(); lastRemote = blank(); prev = null; }
 
 /* ---------- login ---------- */
 async function doLogin(){
@@ -343,8 +388,9 @@ function render(){
   $("banner").classList.toggle("show", ready && (lowK || lowP));
   $("banner").textContent = (state.kits < 0 || state.plates < 0) ? "המלאי אזל, צריך להזמין מסין" : "צריך להזמין מסין";
   $("undo").disabled = !prev;
-  for(const [id,v] of [["eKits",state.kits],["ePlates",state.plates],["eDebt",Math.max(0,state.debt)]]){ if(document.activeElement!==$(id)) $(id).value = v; }
+  for(const [id,v] of [["eKits",state.kits],["ePlates",state.plates],["eDebt",Math.max(0,state.debt)],["eOwed",Math.max(0,-state.debt)]]){ if(document.activeElement!==$(id)) $(id).value = v; }
   if(!$("viewHist").hidden) renderHistory();
+  if(!$("viewPlan").hidden) renderPlans();
 }
 function setMsg(id, text, err){ const el=$(id); el.textContent=text; el.classList.toggle("err", !!err); }
 function popup(){
@@ -355,14 +401,16 @@ function popup(){
 
 /* ---------- tabs ---------- */
 function showTab(t){
-  const hist = t === "hist";
-  $("viewMain").hidden = hist; $("viewHist").hidden = !hist;
-  $("tabMain").setAttribute("aria-selected", String(!hist));
-  $("tabHist").setAttribute("aria-selected", String(hist));
-  if(hist) renderHistory();
+  $("viewMain").hidden = t !== "main"; $("viewHist").hidden = t !== "hist"; $("viewPlan").hidden = t !== "plan";
+  $("tabMain").setAttribute("aria-selected", String(t === "main"));
+  $("tabHist").setAttribute("aria-selected", String(t === "hist"));
+  $("tabPlan").setAttribute("aria-selected", String(t === "plan"));
+  if(t === "hist") renderHistory();
+  if(t === "plan") renderPlans();
   window.scrollTo(0,0);
 }
 $("tabMain").onclick = () => showTab("main");
+$("tabPlan").onclick = () => showTab("plan");
 $("tabHist").onclick = () => showTab("hist");
 
 /* ---------- delivery dialog ---------- */
@@ -454,10 +502,14 @@ $("paid").onclick = () => {
 
 $("save").onclick = () => {
   const k = parseInt($("eKits").value, 10), p = parseInt($("ePlates").value, 10), d = parseInt($("eDebt").value, 10);
-  if([k,p,d].some(v => isNaN(v)) || d < 0){ setMsg("msg2", "מלא את שלוש הכמויות (החוב לנתיב 0 ומעלה)", true); return; }
+  const curOwed = Math.max(0, -state.debt);
+  let o = parseInt($("eOwed").value, 10); if(isNaN(o)) o = curOwed;
+  if([k,p,d].some(v => isNaN(v)) || d < 0 || o < 0){ setMsg("msg2", "מלא את הכמויות (החוב לנתיב והחוב של נתיב 0 ומעלה)", true); return; }
   prev = snap();
-  const keepOwed = state.debt < 0 && d === 0;
-  state = { kits:k, plates:p, debt: keepOwed ? state.debt : d, reached:false, history: state.history };
+  let newDebt;
+  if(o !== curOwed) newDebt = o > 0 ? -o : d;
+  else newDebt = (state.debt < 0 && d === 0) ? state.debt : d;
+  state = { kits:k, plates:p, debt:newDebt, reached:false, history: state.history, plans: state.plans };
   save(); render();
   setMsg("msg2", "הכמויות נשמרו");
   if(k <= LIMIT || p <= LIMIT) popup();
@@ -470,7 +522,7 @@ $("reset").onclick = () => {
     "אפס הכל, כולל היסטוריה", "אפס כמויות, השאר היסטוריה",
     all => {
       prev = snap();
-      state = { kits:0, plates:0, debt:0, reached:false, history: all ? [] : state.history };
+      state = { kits:0, plates:0, debt:0, reached:false, history: all ? [] : state.history, plans: state.plans };
       save(); render();
       setMsg("msg2", all ? "הכל אופס, כולל ההיסטוריה" : "הכמויות אופסו, ההיסטוריה נשמרה");
     });
@@ -526,7 +578,11 @@ function fillList(list, rows){
   }
 }
 $("yBranch").onchange = renderHistory;
-for(const el of document.querySelectorAll("input[type=number]")) el.addEventListener("wheel", () => el.blur(), { passive: true });
+for(const el of document.querySelectorAll("input[type=number]")){
+  el.addEventListener("wheel", () => el.blur(), { passive: true });
+  el.addEventListener("focus", () => { try{ el.select(); }catch(_){} });
+  el.addEventListener("input", () => { const v = el.value; if(/^0\d/.test(v)) el.value = v.replace(/^0+(?=\d)/, ""); });
+}
 
 /* ---------- edit / delete history ---------- */
 let editId = null, askCb = null;
@@ -589,6 +645,87 @@ function delEntry(id){
       save(); render();
       setMsg("msgH", yes ? "הרישום נמחק והכמות הוחזרה למלאי ולחוב" : "הרישום נמחק, המלאי לא השתנה");
     });
+}
+
+/* ---------- planned deliveries ---------- */
+for(const b of BRANCHES){ const o = document.createElement("option"); o.value = b; o.textContent = b; $("pBranch").appendChild(o); }
+$("pKind").onchange = () => { const m = $("pKind").value === "month"; $("pDate").hidden = m; $("pMonth").hidden = !m; };
+function addMonths(ds, n){
+  const [y,m,d] = ds.split("-").map(Number);
+  const t = new Date(y, m - 1 + n, 1);
+  const last = new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate();
+  t.setDate(Math.min(d, last));
+  return ymd(t);
+}
+function monthName(m){ const [y,mm] = m.split("-").map(Number); return new Date(y, mm - 1, 1).toLocaleDateString("he-IL", { month: "long", year: "numeric" }); }
+function planStart(p){ return addMonths(p.date || (p.month + "-01"), -2); }
+function planEnd(p){ if(p.date) return p.date; const [y,m] = p.month.split("-").map(Number); return ymd(new Date(y, m, 0)); }
+function planWhen(p){ return p.date ? "בתאריך " + fmtDate(p.date) : "בחודש " + monthName(p.month); }
+function planText(p){ return "אספקה לסניף " + p.branch + " " + planWhen(p) + (p.qty ? " (" + fmt(p.qty) + " ערכות)" : "") + (p.note ? ": " + p.note : ""); }
+function dueNow(){ const t = todayStr(); return state.plans.filter(p => !p.done && planStart(p) <= t).sort((a,b) => planEnd(a) < planEnd(b) ? -1 : 1); }
+function showPlanAlert(){
+  const list = dueNow(); if(!list.length) return;
+  const box = $("pAlertList"); box.textContent = "";
+  const t = todayStr();
+  for(const p of list){
+    const d = document.createElement("div"); d.className = "item soon"; d.style.flexDirection = "column"; d.style.alignItems = "flex-start";
+    const a = document.createElement("b"); a.textContent = "יש לך " + planText(p);
+    d.appendChild(a);
+    if(planEnd(p) < t){ const o = document.createElement("span"); o.className = "tag"; o.textContent = "עבר המועד ועדיין לא סומן כבוצע"; d.appendChild(o); }
+    box.appendChild(d);
+  }
+  $("pmodal").classList.add("show"); $("pClose").focus();
+}
+$("pClose").onclick = () => $("pmodal").classList.remove("show");
+$("pAdd").onclick = () => {
+  const branch = $("pBranch").value, kind = $("pKind").value;
+  const val = kind === "date" ? $("pDate").value : $("pMonth").value;
+  if(!val || (kind === "month" && !/^\d{4}-\d{2}$/.test(val))){ setMsg("msgP", kind === "date" ? "בחר תאריך" : "בחר חודש", true); return; }
+  let qty = parseInt($("pQty").value, 10); if(isNaN(qty) || qty < 1) qty = 0;
+  const plan = { id: Date.now() + "-" + Math.random().toString(36).slice(2,6), branch, qty, note: $("pNote").value.trim(), done: false };
+  if(kind === "date") plan.date = val; else plan.month = val;
+  prev = snap();
+  state.plans = state.plans.concat([plan]);
+  save(); render();
+  $("pQty").value = ""; $("pNote").value = ""; $("pDate").value = ""; $("pMonth").value = "";
+  setMsg("msgP", "נוספה: " + planText(plan));
+};
+function planRow(p, done){
+  const it = document.createElement("div"); it.className = "item" + (!done && planStart(p) <= todayStr() ? " soon" : "");
+  const main = document.createElement("span"); main.className = "main"; main.style.flexDirection = "column";
+  const a = document.createElement("b"); a.textContent = p.branch + " " + planWhen(p);
+  main.appendChild(a);
+  const extra = (p.qty ? fmt(p.qty) + " ערכות" : "") + (p.qty && p.note ? " · " : "") + (p.note || "");
+  if(extra){ const e = document.createElement("span"); e.className = "tag"; e.textContent = extra; main.appendChild(e); }
+  if(!done){
+    const st = document.createElement("span"); st.className = "tag";
+    const t = todayStr();
+    st.textContent = planEnd(p) < t ? "עבר המועד" : planStart(p) <= t ? "בטווח התזכורת" : "תזכורת מ-" + fmtDate(planStart(p));
+    main.appendChild(st);
+  }
+  it.appendChild(main);
+  if(!done){
+    const ok = document.createElement("button"); ok.type = "button"; ok.className = "ghost"; ok.textContent = "בוצע";
+    ok.setAttribute("aria-label", "סמן כבוצע: " + planText(p));
+    ok.onclick = () => { prev = snap(); state.plans = state.plans.map(x => x.id === p.id ? { ...x, done: true } : x); save(); render(); setMsg("msgP", "סומן כבוצע"); };
+    it.appendChild(ok);
+  }
+  const del = document.createElement("button"); del.type = "button"; del.className = "ghost"; del.textContent = "מחק";
+  del.setAttribute("aria-label", "מחק: " + planText(p));
+  del.onclick = () => ask("למחוק את האספקה המתוכננת?", planText(p), "מחק", "השאר", yes => {
+    if(!yes) return; prev = snap(); state.plans = state.plans.filter(x => x.id !== p.id); save(); render(); setMsg("msgP", "נמחק");
+  });
+  it.appendChild(del);
+  return it;
+}
+function renderPlans(){
+  const act = state.plans.filter(p => !p.done).sort((a,b) => planEnd(a) < planEnd(b) ? -1 : planEnd(a) > planEnd(b) ? 1 : 0);
+  const done = state.plans.filter(p => p.done).sort((a,b) => planEnd(a) < planEnd(b) ? 1 : -1);
+  const l = $("pList"); l.textContent = "";
+  if(!act.length){ const e = document.createElement("div"); e.className = "muted"; e.textContent = "אין אספקות מתוכננות"; l.appendChild(e); }
+  for(const p of act) l.appendChild(planRow(p, false));
+  const d = $("pDone"); d.textContent = ""; $("pDoneWrap").hidden = !done.length;
+  for(const p of done) d.appendChild(planRow(p, true));
 }
 
 /* ---------- backup file ---------- */
