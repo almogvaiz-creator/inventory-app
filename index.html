@@ -477,6 +477,20 @@ function record(n, chosen, date){
   $("amount").value = "";
   setMsg("msg", "נרשם: " + fmt(n) + " ערכות ל" + chosen + " בתאריך " + fmtDate(date));
   if(state.kits <= LIMIT || state.plates <= LIMIT) popup();
+  askPlanDone(chosen);
+}
+function askPlanDone(branch){
+  const cand = state.plans.filter(p => !p.done && p.branch === branch).sort((a,b) => planEnd(a) < planEnd(b) ? -1 : planEnd(a) > planEnd(b) ? 1 : 0)[0];
+  if(!cand) return;
+  setTimeout(() => ask("האם זו האספקה המתוכננת?",
+    "רשמת אספקה ל" + branch + ". האם זו " + planText(cand) + "? אם כן, התזכורת תיסגר.",
+    "כן, סגור את התזכורת", "לא, השאר תזכורת",
+    yes => {
+      if(!yes) return;
+      state.plans = state.plans.map(x => x.id === cand.id ? { ...x, done: true } : x);
+      save(); render();
+      setMsg("msgP", "האספקה המתוכננת סומנה כבוצעה");
+    }), 0);
 }
 
 $("apply").onclick = () => {
