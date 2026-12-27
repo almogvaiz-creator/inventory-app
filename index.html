@@ -192,7 +192,16 @@ input[type=email],input[type=password]{width:100%;font:inherit;font-size:1.15rem
 </section>
 <section aria-labelledby="pl2">
   <h2 id="pl2">אספקות מתוכננות</h2>
+  <label for="pfBranch">הצג סניף</label>
+  <select id="pfBranch"><option value="">כל הסניפים</option></select>
+  <label for="pfRange" style="margin-top:12px">טווח</label>
+  <select id="pfRange"><option value="year">השנה הקרובה</option><option value="all">הכל</option></select>
+  <div class="muted" id="pSummary" style="margin:10px 0"></div>
   <div id="pList"></div>
+  <div id="pImpWrap" hidden class="act" style="margin-top:16px">
+    <button class="ghost" id="pImp">ייבא אספקות 2027 מהצפי של תהילה</button>
+    <div class="muted" id="pImpInfo" style="margin-top:6px"></div>
+  </div>
   <div id="pDoneWrap" hidden>
     <div class="day">בוצעו</div>
     <div id="pDone"></div>
@@ -285,7 +294,7 @@ const db = getFirestore(app);
 const REF = doc(db, "inventory", "main");
 
 const LIMIT = 600;
-const BRANCHES = ["תל אביב","באר שבע","חיפה","כפר עציון","ימין אורד","הודיות"];
+const BRANCHES = ["תל אביב","באר שבע","חיפה","כפר עציון","ימין אורד","הודיות","נתיב קבע (תל אביב)"];
 const blank = () => ({ kits: 0, plates: 0, debt: 0, reached: false, history: [], plans: [] });
 let state = blank(), lastRemote = blank(), prev = null;
 let remoteRev = 0, ready = false, unsub = null, queue = Promise.resolve();
@@ -736,15 +745,52 @@ function planRow(p, done){
   it.appendChild(del);
   return it;
 }
+const PLAN_IMPORT = [
+  ["כפר עציון","2027-01-24",125],["כפר עציון","2027-03-28",125],["כפר עציון","2027-06-06",125],["כפר עציון","2027-07-25",125],["כפר עציון","2027-10-04",125],["כפר עציון","2027-11-28",125],
+  ["כפר עציון","2028-01-23",125,"צפי מהקובץ הישן, ייתכן שאינו מדויק"],["כפר עציון","2028-03-19",125,"צפי מהקובץ הישן, ייתכן שאינו מדויק"],
+  ["באר שבע","2027-01-17",40],["באר שבע","2027-06-20",40],["באר שבע","2027-11-14",40],
+  ["חיפה","2027-03-07",70],["חיפה","2027-08-22",70],["חיפה","2028-01-16",70],
+  ["תל אביב","2027-02-21",50],["תל אביב","2027-05-02",60],["תל אביב","2027-07-18",60],["תל אביב","2027-09-19",60],["תל אביב","2027-11-28",60],
+  ["הודיות","2027-03-11",160],["הודיות","2027-07-15",80],["הודיות","m2027-11",150],
+  ["ימין אורד","2027-03-16",50],["ימין אורד","2027-07-14",70],["ימין אורד","m2027-11",60],
+  ["נתיב קבע (תל אביב)","m2027-03",40],["נתיב קבע (תל אביב)","m2027-09",20]
+];
+function importItems(){
+  return PLAN_IMPORT.map(r => { const o = { branch: r[0], qty: r[2], note: r[3] || "צפי חלוקת כלים 2027", done: false };
+    if(r[1].startsWith("m")) o.month = r[1].slice(1); else o.date = r[1]; return o; });
+}
+function missingImport(){
+  return importItems().filter(n => !state.plans.some(p => p.branch === n.branch && (p.date || "") === (n.date || "") && (p.month || "") === (n.month || "")));
+}
+function planFilter(){
+  const b = $("pfBranch").value, yr = $("pfRange").value === "year";
+  const lim = addMonths(todayStr(), 12);
+  return p => (!b || p.branch === b) && (!yr || planEnd(p) <= lim);
+}
 function renderPlans(){
-  const act = state.plans.filter(p => !p.done).sort((a,b) => planEnd(a) < planEnd(b) ? -1 : planEnd(a) > planEnd(b) ? 1 : 0);
-  const done = state.plans.filter(p => p.done).sort((a,b) => planEnd(a) < planEnd(b) ? 1 : -1);
+  const miss = missingImport(); $("pImpWrap").hidden = !miss.length;
+  $("pImpInfo").textContent = miss.length ? "יתווספו " + miss.length + " אספקות. אספקה שכבר קיימת לא תוכפל." : "";
+  const flt = planFilter();
+  const act = state.plans.filter(p => !p.done && flt(p)).sort((a,b) => planEnd(a) < planEnd(b) ? -1 : planEnd(a) > planEnd(b) ? 1 : 0);
+  const done = state.plans.filter(p => p.done && flt(p)).sort((a,b) => planEnd(a) < planEnd(b) ? 1 : -1);
   const l = $("pList"); l.textContent = "";
   if(!act.length){ const e = document.createElement("div"); e.className = "muted"; e.textContent = "אין אספקות מתוכננות"; l.appendChild(e); }
   for(const p of act) l.appendChild(planRow(p, false));
+  const tq = act.reduce((x,p) => x + (p.qty || 0), 0);
+  $("pSummary").textContent = act.length ? act.length + " אספקות, כמות משוערת בסך הכל: " + fmt(tq) + " ערכות" : "";
   const d = $("pDone"); d.textContent = ""; $("pDoneWrap").hidden = !done.length;
   for(const p of done) d.appendChild(planRow(p, true));
 }
+
+for(const b of BRANCHES){ const o = document.createElement("option"); o.value = b; o.textContent = b; $("pfBranch").appendChild(o); }
+$("pfBranch").onchange = renderPlans; $("pfRange").onchange = renderPlans;
+$("pImp").onclick = () => {
+  const miss = missingImport(); if(!miss.length) return;
+  prev = snap();
+  state.plans = state.plans.concat(miss.map((n,i) => ({ ...n, id: Date.now() + "-i" + i + Math.random().toString(36).slice(2,5) })));
+  save(); render();
+  setMsg("msgP", "נוספו " + miss.length + " אספקות מתוכננות");
+};
 
 /* ---------- backup file ---------- */
 $("exp").onclick = () => {
