@@ -801,7 +801,6 @@ $("impFile").onchange = async e => {
   document.getElementById("updYes").onclick = () => location.reload();
   document.getElementById("updNo").onclick = () => { dismissed = true; clearTimeout(idleTimer); bar.classList.remove("show"); };
   check();
-  setInterval(check, 5 * 60 * 1000);
   document.addEventListener("visibilitychange", () => { if(!document.hidden) check(); });
 })();
 
