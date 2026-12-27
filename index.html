@@ -78,6 +78,9 @@ input[type=month],input[type=text]{width:100%;font:inherit;font-size:1.15rem;pad
 #toast{position:fixed;bottom:16px;left:16px;right:16px;max-width:640px;margin:0 auto;padding:12px 16px;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:600;display:none;z-index:40;text-align:center}
 #toast.err{background:var(--warn);color:#fff}
 #toast.show{display:block}
+#upd{position:fixed;top:12px;left:12px;right:12px;max-width:640px;margin:0 auto;padding:12px 16px;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:600;display:none;z-index:45;text-align:center}
+#upd.show{display:block}
+#upd button{margin:8px 6px 0;padding:8px 18px;border-radius:8px;border:0;font:inherit;font-weight:700;cursor:pointer}
 input[type=email],input[type=password]{width:100%;font:inherit;font-size:1.15rem;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 </style>
 </head>
@@ -211,6 +214,7 @@ input[type=email],input[type=password]{width:100%;font:inherit;font-size:1.15rem
   </div>
 </div>
 <div id="toast" role="status"></div>
+<div id="upd" role="alert">יש עדכון חדש לאפליקציה. לעדכן עכשיו?<br><button id="updYes">עדכן</button><button id="updNo">אחר כך</button></div>
 
 <div id="dmodal" class="overlay" role="dialog" aria-modal="true" aria-labelledby="dt">
   <div class="box">
@@ -759,6 +763,47 @@ $("impFile").onchange = async e => {
   }catch(err){ setMsg("msg3", "הקובץ לא תקין", true); }
   e.target.value = "";
 };
+
+// ---- בדיקת עדכון גרסה ----
+(function(){
+  const bar = document.getElementById("upd");
+  let base = null, found = false, dismissed = false, idleTimer = null;
+  let lastInput = 0;
+  document.addEventListener("input", () => { lastInput = Date.now(); }, true);
+  const hash = t => { let h = 0; for(let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; };
+  async function fetchHash(){
+    const r = await fetch(location.pathname + "?v=" + Date.now(), { cache: "no-store" });
+    if(!r.ok) throw new Error("http");
+    return hash(await r.text());
+  }
+  function busy(){
+    const a = document.activeElement;
+    if(a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return true;
+    if(document.querySelector(".overlay.show")) return true;
+    return Date.now() - lastInput < 120000;
+  }
+  function offer(){
+    if(dismissed) return;
+    bar.classList.add("show");
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(function wait(){
+      if(!busy() && !document.hidden) location.reload(); else idleTimer = setTimeout(wait, 20000);
+    }, 60000);
+  }
+  async function check(){
+    if(found) return;
+    try{
+      const h = await fetchHash();
+      if(base === null){ base = h; return; }
+      if(h !== base){ found = true; offer(); }
+    }catch(e){}
+  }
+  document.getElementById("updYes").onclick = () => location.reload();
+  document.getElementById("updNo").onclick = () => { dismissed = true; clearTimeout(idleTimer); bar.classList.remove("show"); };
+  check();
+  setInterval(check, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", () => { if(!document.hidden) check(); });
+})();
 
 render();
 </script>
