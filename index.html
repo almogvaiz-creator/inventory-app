@@ -182,7 +182,7 @@ input[type=email],input[type=password]{width:100%;font:inherit;font-size:1.15rem
     <input type="date" id="pDate" aria-label="תאריך האספקה">
     <input type="month" id="pMonth" aria-label="חודש האספקה" hidden>
   </div>
-  <label for="pQty" style="margin-top:12px">כמה ערכות (לא חובה)</label>
+  <label for="pQty" style="margin-top:12px">כמות משוערת (לא חובה)</label>
   <input type="number" id="pQty" inputmode="numeric" min="1" step="1">
   <label for="pNote" style="margin-top:12px">הערה (לא חובה)</label>
   <input type="text" id="pNote">
@@ -679,7 +679,7 @@ function monthName(m){ const [y,mm] = m.split("-").map(Number); return new Date(
 function planStart(p){ return addMonths(p.date || (p.month + "-01"), -2); }
 function planEnd(p){ if(p.date) return p.date; const [y,m] = p.month.split("-").map(Number); return ymd(new Date(y, m, 0)); }
 function planWhen(p){ return p.date ? "בתאריך " + fmtDate(p.date) : "בחודש " + monthName(p.month); }
-function planText(p){ return "אספקה לסניף " + p.branch + " " + planWhen(p) + (p.qty ? " (" + fmt(p.qty) + " ערכות)" : "") + (p.note ? ": " + p.note : ""); }
+function planText(p){ return "אספקה לסניף " + p.branch + " " + planWhen(p) + (p.qty ? " (כמות משוערת: " + fmt(p.qty) + " ערכות)" : "") + (p.note ? ": " + p.note : ""); }
 function dueNow(){ const t = todayStr(); return state.plans.filter(p => !p.done && planStart(p) <= t).sort((a,b) => planEnd(a) < planEnd(b) ? -1 : 1); }
 function showPlanAlert(){
   const list = dueNow(); if(!list.length) return;
